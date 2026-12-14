@@ -1,6 +1,6 @@
 # Flux Context for Claude
 
-**Last Updated:** 2026-09-09
+**Last Updated:** 2026-12-14
 **Status:** Active — ADR-012 (connector reliability) in progress
 
 ---
@@ -98,10 +98,22 @@ These were in early design docs but deemed unnecessary (2026-02-14):
 
 **Deployment Status:**
 - Dev instance: /home/etl/projects/flux (Docker Compose, local)
-- Public instance: 192.168.50.107 at /home/etl/flux (Docker Compose via systemd flux.service)
+- Public instance (since 2026-12-14 cutover): **etl-flux-universe, 192.168.50.72 (static)**,
+  Proxmox VMID 130 on the R640 host (.19), at /home/etl/flux. Engine containers use Docker
+  `restart: unless-stopped` (there is no flux.service on .72). 8 cores / 15 GB / 484 GB, `cpu: host`.
   - FLUX_AUTH_ENABLED=true, FLUX_ADMIN_TOKEN set in .env
-  - api.flux-universe.com → Cloudflare tunnel → localhost:3000
-  - flux-monitor.service running (Python, monitors Flux health)
+  - api.flux-universe.com → Cloudflare tunnel (cloudflared on .72) → localhost:3000
+  - All trackers, the genes (observer/learn/knowledge), flux-monitor and the scout feeds
+    (`flux-scout@<ns>`, code in /opt/flux-scout/deployed/) run there as systemd units.
+  - flux-airquality is installed but DISABLED until a new OpenAQ key arrives.
+  - pay.flux-universe.com is retired: removed from tunnel ingress (returns 404); provisioner not
+    running, DB kept on .72. Its Cloudflare DNS record still exists (dashboard).
+  - Nightly flux-scout uses .17 models (gpt-oss-120b :8004, qwen3.6-coder :8002); .19 llama-server is gone.
+  - Tracker + scout source: github.com/EckmanTechLLC/flux-trackers (re-synced from .72 on 2026-12-14).
+- Old instance 192.168.50.107 (etl-flux): stood down 2026-12-14. Every unit is disabled and the
+  NATS volume and snapshots are intact, so it can be rolled back. Must never run its tunnel or trackers again
+  alongside .72 (a shared tunnel splits traffic; a second set of trackers uses the same API keys twice).
+- Migration working notes: /home/etl/flux-migration/NOTES.md (on .13).
 - Marketing site: flux-universe.com on Render (flux-site repo)
 - Legacy etl-bot instance retired
 
@@ -143,7 +155,10 @@ These were in early design docs but deemed unnecessary (2026-02-14):
 - Connector Manager API: 3001 (loopback only — `curl localhost:3001` over SSH; ADR-013)
 
 **VM Ownership (changed 2026-09-09):**
-- Claude has SSH + passwordless sudo on .107 (`ssh etl@192.168.50.107`) and owns the VM.
+- Claude has SSH + passwordless sudo on .72 (`ssh etl@192.168.50.72`), the live VM, and on .107.
+  Root SSH to the Proxmox host .19 also works (`qm` commands).
+- .72 cloud-init: any Proxmox config change to VMID 130 makes cloud-init treat the VM as new
+  and regenerate the SSH host keys. Network config is pinned (cloud-init network disabled).
 - Run docker/systemd commands directly. The old "always tell the user what to run" rule is retired.
 - EXCEPTION: destructive commands over SSH (`rm`, `prune`, `truncate`, `volume rm`, `compose down`)
   are blocked by the auto-mode classifier. Hand those to the user rather than working around it.
